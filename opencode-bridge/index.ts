@@ -1,11 +1,12 @@
 import { Plugin } from "@opencode/plugin"
-import { promises as fs } from "node:fs"
+import { existsSync, promises as fs } from "node:fs"
 import { basename, join } from "node:path"
-import { execFile } from "node:child_process"
+import { tmpdir } from "node:os"
+import { execFile, spawn } from "node:child_process"
 import { promisify } from "node:util"
 
 /**
- * obsidian-action-log
+ * obsidian-action-log (auto-start Obsidian)
  *
  * Bridge OpenCode -> vault Obsidian. Per ogni tool call dell'agente invia una voce al
  * plugin Obsidian "Action Tracker" via HTTP locale (POST /log). Se l'endpoint non è
@@ -24,6 +25,18 @@ interface Options {
   logFolder?: string
   context?: string
   includeInputDetail?: boolean
+  /** Avvia Obsidian automaticamente se non è in esecuzione (default true). */
+  autoStartObsidian?: boolean
+  /** Percorso esplicito dell'eseguibile di Obsidian (opzionale). */
+  obsidianPath?: string
+  /** Nome del vault da aprire via URI (default: nome cartella del vault). */
+  obsidianVaultName?: string
+  /** URI esplicito per avviare Obsidian (opzionale). */
+  obsidianUri?: string
+  /** URL di health check (default derivato da `url`). */
+  healthUrl?: string
+  /** Tempo massimo di attesa dell'avvio di Obsidian in ms (default 30000). */
+  startupTimeoutMs?: number
 }
 
 interface Entry {
@@ -252,6 +265,12 @@ export default Plugin.define({
     const fixedContext = options.context
     const includeDetail = options.includeInputDetail !== false
 
+    const autoStartObsidian = options.autoStartObsidian !== false
+    const vaultName = options.obsidianVaultName ?? (basename(vaultPath) || "Vault1")
+    const healthUrl = options.healthUrl ?? url.replace(/\/log\/?$/i, "") + "/health"
+    const startupTimeoutMs = options.startupTimeoutMs ?? 30000
+    const startLockPath = join(tmpdir(), "opencode-obsidian-action-log.start.lock")
+
     const names = new Map<string, string>()
     const textByMsg = new Map<string, string>()
     const reasonByMsg = new Map<string, string>()
@@ -302,6 +321,129 @@ export default Plugin.define({
       name = safeName(name)
       contextCache.set(key, name)
       return name
+    }
+
+    function sleep(ms: number): Promise<void> {
+      return new Promise((resolve) => setTimeout(resolve, ms))
+    }
+
+    async function endpointUp(): Promise<boolean> {
+      try {
+        const response = await fetch(healthUrl, { signal: AbortSignal.timeout(1200) })
+        return response.ok
+      } catch {
+        return false
+      }
+    }
+
+    async function waitForEndpoint(timeoutMs: number): Promise<boolean> {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        if (await endpointUp()) return true
+        await sleep(1000)
+      }
+      return false
+    }
+
+    async function isObsidianRunning(): Promise<boolean> {
+      try {
+        if (IS_WINDOWS) {
+          const { stdout } = await execFileAsync("tasklist", ["/FI", "IMAGENAME eq Obsidian.exe", "/NH"], {
+            timeout: 3000,
+            windowsHide: true,
+          })
+          return /obsidian\.exe/i.test(String(stdout))
+        }
+        const binary = process.platform === "darwin" ? "Obsidian" : "obsidian"
+        const { stdout } = await execFileAsync("pgrep", ["-x", binary], { timeout: 3000 })
+        return String(stdout).trim().length > 0
+      } catch {
+        return false
+      }
+    }
+
+    async function acquireStartLock(): Promise<boolean> {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const handle = await fs.open(startLockPath, "wx")
+          await handle.writeFile(String(Date.now()))
+          await handle.close()
+          return true
+        } catch {
+          const stat = await fs.stat(startLockPath).catch(() => undefined)
+          if (stat && Date.now() - stat.mtimeMs > 45000) {
+            await fs.unlink(startLockPath).catch(() => {})
+            continue
+          }
+          return false
+        }
+      }
+      return false
+    }
+
+    async function releaseStartLock(): Promise<void> {
+      await fs.unlink(startLockPath).catch(() => {})
+    }
+
+    function launchObsidian(): boolean {
+      try {
+        const exe = options.obsidianPath ?? process.env.OBSIDIAN_EXE
+        if (exe && existsSync(exe)) {
+          spawn(exe, [], { detached: true, stdio: "ignore" }).unref()
+          return true
+        }
+        const uri = options.obsidianUri ?? `obsidian://open?vault=${encodeURIComponent(vaultName)}`
+        if (IS_WINDOWS) {
+          spawn("cmd.exe", ["/c", "start", "", uri], {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          }).unref()
+        } else if (process.platform === "darwin") {
+          spawn("open", [uri], { detached: true, stdio: "ignore" }).unref()
+        } else {
+          spawn("xdg-open", [uri], { detached: true, stdio: "ignore" }).unref()
+        }
+        return true
+      } catch (e) {
+        console.error(`[${PLUGIN_ID}] avvio Obsidian fallito`, e)
+        return false
+      }
+    }
+
+    // Se Obsidian non è attivo lo avvia, poi attende che l'endpoint risponda.
+    async function ensureObsidian(): Promise<void> {
+      if (!autoStartObsidian) return
+      if (await endpointUp()) return
+
+      if (await isObsidianRunning()) {
+        await waitForEndpoint(startupTimeoutMs)
+        return
+      }
+
+      if (!(await acquireStartLock())) {
+        await waitForEndpoint(startupTimeoutMs)
+        return
+      }
+
+      try {
+        if (await endpointUp()) return
+        const launched = launchObsidian()
+        const ok = await waitForEndpoint(startupTimeoutMs)
+        enqueue({
+          context: "Sistema",
+          action: ok ? "obsidian avviato (auto-start)" : "obsidian non raggiungibile",
+          detail: ok ? `Endpoint ${healthUrl} attivo.` : `Timeout (${startupTimeoutMs} ms) in attesa dell'endpoint.`,
+          why: "Avvio automatico di Obsidian all'apertura del plugin per garantire la connettività del log.",
+          tags: ["topic/obsidian"],
+          ts: Date.now(),
+        })
+        if (!launched && !ok) {
+          console.warn(`[${PLUGIN_ID}] impossibile avviare Obsidian automaticamente`)
+        }
+      } finally {
+        await releaseStartLock()
+      }
     }
 
     async function post(entry: Entry): Promise<boolean> {
@@ -454,6 +596,9 @@ export default Plugin.define({
         }
       })()
     }
+
+    // Avvia Obsidian all'apertura del plugin se non è già attivo (fire-and-forget).
+    void ensureObsidian().catch(() => {})
 
     return () => {
       controller.abort()

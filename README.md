@@ -22,6 +22,7 @@ Il progetto è composto da due parti che lavorano insieme:
 - **Collega i compiti simili**: tag `#topic/...` (es. `#topic/git`, `#topic/unity`) che nel **grafo** di Obsidian uniscono le note con argomenti condivisi.
 - **Indice automatico**: `Action Log/00 - Index.md` collega tutti i contesti e raggruppa gli argomenti condivisi.
 - **Fallback**: se Obsidian è chiuso, il bridge scrive direttamente il Markdown nel vault — il tracciamento non si interrompe mai.
+- **Auto-start**: all'apertura del plugin, se Obsidian non è attivo viene avviato automaticamente (URI `obsidian://`) e si attende che l'endpoint risponda — niente problemi di connettività.
 
 ## Architettura
 
@@ -122,6 +123,11 @@ Nel **grafo** di Obsidian: il nodo `00 - Index` collega tutti i contesti, e i no
 | `logFolder` | `Action Log` | Sottocartella dei log |
 | `context` | – | Contesto fisso (salta la deduzione) |
 | `includeInputDetail` | `true` | Includi il dettaglio dell'input |
+| `autoStartObsidian` | `true` | Avvia Obsidian se non è in esecuzione |
+| `obsidianPath` | – | Percorso eseguibile di Obsidian (o env `OBSIDIAN_EXE`) |
+| `obsidianVaultName` | nome cartella vault | Vault da aprire via URI |
+| `obsidianUri` | `obsidian://open?vault=<nome>` | URI esplicito di avvio |
+| `startupTimeoutMs` | `30000` | Attesa massima avvio Obsidian (ms) |
 
 ```jsonc
 {
