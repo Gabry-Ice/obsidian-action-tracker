@@ -21,6 +21,8 @@ Il progetto è composto da due parti che lavorano insieme:
 - **Spiega il perché**: cattura il testo/ragionamento dell'assistente che precede il tool call e lo salva come `**Perché:**`.
 - **Collega i compiti simili**: tag `#topic/...` (es. `#topic/git`, `#topic/unity`) che nel **grafo** di Obsidian uniscono le note con argomenti condivisi.
 - **Indice automatico**: `Action Log/00 - Index.md` collega tutti i contesti e raggruppa gli argomenti condivisi.
+- **Log leggibili**: rotazione automatica oltre 150 KB in `Action Log/_archive/`; indice senza tag generici.
+- **Voci essenziali**: i tool di sola lettura non sono registrati, il "Perché" è breve e non ripetuto, max 2 tag per voce.
 - **Fallback**: se Obsidian è chiuso, il bridge scrive direttamente il Markdown nel vault — il tracciamento non si interrompe mai.
 - **Auto-start**: all'apertura del plugin, se Obsidian non è attivo viene avviato automaticamente (URI `obsidian://`) e si attende che l'endpoint risponda — niente problemi di connettività.
 
@@ -112,6 +114,8 @@ Nel **grafo** di Obsidian: il nodo `00 - Index` collega tutti i contesti, e i no
 | Porta HTTP | `27371` | Endpoint locale (`127.0.0.1`) |
 | Contesto modifiche vault | `Vault` | Nome del log per le modifiche |
 | Traccia modifiche del vault | on | Watcher create/modify/rename/delete |
+| Dimensione massima log | `150` KB | Soglia di rotazione |
+| Rotazione automatica | on | Archivia i log grandi in `_archive/` |
 
 ### Bridge OpenCode (opzioni)
 

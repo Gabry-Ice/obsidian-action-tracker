@@ -31,6 +31,8 @@ const DEFAULT_SETTINGS = {
   trackVaultChanges: true,
   vaultContext: "Vault",
   debounceMs: 1500,
+  maxFileKB: 150,
+  rotate: true,
 };
 
 const INDEX_FILE = "00 - Index.md";
@@ -164,6 +166,24 @@ class ActionTracker extends Plugin {
       name: "Aggiorna indice dei log",
       callback: () => this.refreshIndex(),
     });
+    this.addCommand({
+      id: "rotate-logs",
+      name: "Ruota i log grandi ora",
+      callback: () => {
+        const dir = this.logDir();
+        if (!dir) return;
+        try {
+          for (const f of fs.readdirSync(dir)) {
+            if (!f.toLowerCase().endsWith(".md") || f === INDEX_FILE) continue;
+            this.rotateIfNeeded(f.replace(/\.md$/i, ""), path.join(dir, f));
+          }
+          this.refreshIndex();
+          new Notice("Rotazione completata");
+        } catch (e) {
+          console.error("[action-tracker] rotate command", e);
+        }
+      },
+    });
 
     this.addSettingTab(new ActionTrackerSettingTab(this.app, this));
 
@@ -226,7 +246,7 @@ class ActionTracker extends Plugin {
       this.app.vault.on("modify", (f) => {
         if (skip(f)) return;
         const at = this.createdAt.get(f.path);
-        if (at && Date.now() - at < 2500) return;
+        if (at && Date.now() - at < 10000) return;
         this.schedule("modify:" + f.path, 800, () => this.log("modificato", f.path));
       }),
     );
@@ -275,6 +295,26 @@ class ActionTracker extends Plugin {
     }).open();
   }
 
+  // Ruota i log troppo grandi in Action Log/_archive per tenere le note leggibili.
+  rotateIfNeeded(context, file) {
+    if (!this.settings.rotate) return;
+    try {
+      if (!fs.existsSync(file)) return;
+      const stat = fs.statSync(file);
+      const max = (Number(this.settings.maxFileKB) || 150) * 1024;
+      if (stat.size <= max) return;
+      const archive = path.join(path.dirname(file), "_archive");
+      fs.mkdirSync(archive, { recursive: true });
+      const d = new Date();
+      const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+      const target = path.join(archive, `${context}-${stamp}.md`);
+      fs.renameSync(file, target);
+      console.log(`[action-tracker] log ruotato: ${context} -> _archive/${path.basename(target)}`);
+    } catch (e) {
+      console.error("[action-tracker] rotate", e);
+    }
+  }
+
   appendEntry(entry) {
     const dir = this.logDir();
     if (!dir) {
@@ -287,6 +327,7 @@ class ActionTracker extends Plugin {
       const file = path.join(dir, context + ".md");
       const d = entry.ts ? new Date(entry.ts) : new Date();
 
+      this.rotateIfNeeded(context, file);
       if (!fs.existsSync(file)) {
         fs.writeFileSync(file, formatHeader(context, formatDate(d)), "utf8");
       }
@@ -314,7 +355,10 @@ class ActionTracker extends Plugin {
       if (!fs.existsSync(dir)) return;
       const files = fs
         .readdirSync(dir)
-        .filter((f) => f.toLowerCase().endsWith(".md") && f !== INDEX_FILE);
+        .filter((f) => f.toLowerCase().endsWith(".md") && f !== INDEX_FILE)
+        .filter((f) => {
+          try { return fs.statSync(path.join(dir, f)).isFile(); } catch { return false; }
+        });
 
       const contexts = [];
       const topicMap = new Map();
@@ -377,19 +421,6 @@ class ActionTracker extends Plugin {
           for (const name of [...set].sort()) lines.push(`- [[${name}]]`);
           lines.push("");
         }
-      }
-
-      const solo = [...topicMap.entries()]
-        .filter(([, set]) => set.size === 1)
-        .sort((a, b) => a[0].localeCompare(b[0]));
-      lines.push("");
-      if (solo.length > 0) {
-        lines.push("## Altri argomenti");
-        lines.push("");
-        for (const [tag, set] of solo) {
-          lines.push(`- #${tag} — ${[...set].map((n) => `[[${n}]]`).join(", ")}`);
-        }
-        lines.push("");
       }
 
       const next = lines.join("\n") + "\n";
@@ -536,6 +567,29 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.trackVaultChanges).onChange(async (v) => {
           this.plugin.settings.trackVaultChanges = v;
+          await this.plugin.saveSettings();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Dimensione massima log (KB)")
+      .setDesc("Oltre questa dimensione la nota viene archiviata in _archive e ricreato un log pulito.")
+      .addText((t) =>
+        t.setValue(String(this.plugin.settings.maxFileKB)).onChange(async (v) => {
+          const n = parseInt(v, 10);
+          if (n > 0) {
+            this.plugin.settings.maxFileKB = n;
+            await this.plugin.saveSettings();
+          }
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Rotazione automatica")
+      .setDesc("Archivia automaticamente i log che superano la dimensione massima.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.rotate).onChange(async (v) => {
+          this.plugin.settings.rotate = v;
           await this.plugin.saveSettings();
         }),
       );

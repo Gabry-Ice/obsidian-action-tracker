@@ -49,6 +49,9 @@ Ogni voce contiene anche:
 | `logFolder` | `Action Log` | Sottocartella dei log. |
 | `context` | – | Contesto fisso (salta la deduzione). |
 | `includeInputDetail` | `true` | `false` per non includere l'input del tool. |
+| `excludeTools` | `read, glob, grep, list` | Tool da non registrare (rumore). |
+| `whyMaxChars` | `220` | Lunghezza massima del "Perché". |
+| `maxTags` | `2` | Numero massimo di tag per voce. |
 | `autoStartObsidian` | `true` | Avvia Obsidian se non è in esecuzione. |
 | `obsidianPath` | – | Percorso esplicito dell'eseguibile (o env `OBSIDIAN_EXE`). |
 | `obsidianVaultName` | nome cartella vault | Vault da aprire via URI. |
@@ -73,6 +76,13 @@ Esempio:
   ]
 }
 ```
+
+## Qualità del log
+
+- I tool di sola lettura (`read`, `glob`, `grep`, `list`) non sono registrati di default.
+- Il **Perché** è ripulito dal markdown, ridotto alla prima frase significativa e non ripetuto per ogni tool call dello stesso turno.
+- I tag sono solo quelli "di progetto" (max 2 per voce): evitano di appiattire il grafo con tag generici come `config`/`json`/`log`.
+- Il plugin Obsidian archivia automaticamente i log che superano 150 KB in `Action Log/_archive/`.
 
 ## Formato voce
 

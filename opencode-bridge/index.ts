@@ -25,6 +25,12 @@ interface Options {
   logFolder?: string
   context?: string
   includeInputDetail?: boolean
+  /** Tool da non registrare (default: read, glob, grep, list). */
+  excludeTools?: string[]
+  /** Lunghezza massima del "Perché" (default 220). */
+  whyMaxChars?: number
+  /** Numero massimo di tag per voce (default 2). */
+  maxTags?: number
   /** Avvia Obsidian automaticamente se non è in esecuzione (default true). */
   autoStartObsidian?: boolean
   /** Percorso esplicito dell'eseguibile di Obsidian (opzionale). */
@@ -57,67 +63,24 @@ const IS_WINDOWS = process.platform === "win32"
 const execFileAsync = promisify(execFile)
 
 // Parole chiave usate per ricavare i tag degli argomenti (compiti simili).
+// Solo argomenti "di progetto": evita tag generici che appiattiscono il grafo.
 const TOPIC_KEYWORDS = [
-  "git",
-  "github",
-  "npm",
-  "node",
-  "bun",
-  "deno",
-  "python",
-  "pip",
   "unity",
   "unreal",
-  "docker",
-  "kubernetes",
-  "build",
-  "compile",
-  "test",
-  "lint",
-  "deploy",
-  "release",
-  "phonebox",
   "obsidian",
   "opencode",
+  "phonebox",
   "mcp",
-  "powershell",
-  "bash",
-  "registry",
-  "uninstall",
-  "install",
-  "fusion",
-  "autodesk",
+  "git",
+  "github",
   "plugin",
-  "vault",
-  "html",
-  "css",
-  "javascript",
-  "typescript",
-  "json",
-  "yaml",
-  "markdown",
-  "database",
-  "sql",
-  "api",
-  "http",
-  "server",
-  "client",
-  "config",
-  "log",
-  "backup",
-  "sync",
-  "archive",
-  "secret",
-  "token",
-  "auth",
-  "pdf",
-  "excel",
+  "release",
+  "deploy",
   "android",
   "ios",
-  "windows",
-  "linux",
-  "macos",
-  "gpu",
+  "docker",
+  "python",
+  "autodesk",
 ]
 
 function pad(n: number): string {
@@ -154,6 +117,22 @@ function oneLine(value: string, size = 600): string {
     .replace(/\s+/g, " ")
     .trim()
   return s.length > size ? s.slice(0, size - 1) + "…" : s
+}
+
+// Trasforma il preambolo dell'assistente in una motivazione breve e leggibile.
+function cleanWhy(value: string, size = 220): string {
+  let s = String(value || "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[`*_>#]/g, "")
+    .replace(/\r?\n+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+  s = s.replace(/^(capisco|ok|bene|certo|va bene|allora|ora|provo|perfetto)[,.;:]?\s+/i, "")
+  if (!s) return ""
+  const sentences = s.split(/(?<=[.!?])\s+/).filter((x) => x.trim().length >= 25)
+  let out = (sentences[0] ?? s).trim()
+  if (out.length > size) out = out.slice(0, size - 1) + "…"
+  return out
 }
 
 function isHome(dir: string): boolean {
@@ -207,11 +186,12 @@ function detectTopics(text: string): string[] {
   return found
 }
 
-function buildTags(detail: string, why: string): string[] {
+function buildTags(detail: string, why: string, maxTags = 2): string[] {
   let topics = detectTopics(detail)
   if (topics.length === 0) topics = detectTopics(why)
   const tags = new Set<string>()
   for (const t of topics) {
+    if (tags.size >= maxTags) break
     const tag = sanitizeTag(`topic/${t}`)
     if (tag) tags.add(tag)
   }
@@ -264,6 +244,11 @@ export default Plugin.define({
     const logFolder = options.logFolder ?? "Action Log"
     const fixedContext = options.context
     const includeDetail = options.includeInputDetail !== false
+    const excludeTools = new Set(
+      (options.excludeTools ?? ["read", "glob", "grep", "list"]).map((t) => String(t).toLowerCase()),
+    )
+    const whyMaxChars = options.whyMaxChars ?? 220
+    const maxTags = options.maxTags ?? 2
 
     const autoStartObsidian = options.autoStartObsidian !== false
     const vaultName = options.obsidianVaultName ?? (basename(vaultPath) || "Vault1")
@@ -279,6 +264,7 @@ export default Plugin.define({
     const seen = new Set<string>()
     const contextCache = new Map<string, string>()
     const repoCache = new Map<string, string | undefined>()
+    const lastWhyByContext = new Map<string, string>()
 
     function msgKey(sessionID: unknown, messageID: unknown): string {
       return `${String(sessionID || "")}:${String(messageID || "")}`
@@ -558,34 +544,44 @@ export default Plugin.define({
             }
 
             const name = names.get(String(data.id)) ?? "tool"
-            const why = oneLine(
+            if (excludeTools.has(name.toLowerCase())) continue
+
+            const rawWhy =
               textByMsg.get(key) ||
-                reasonByMsg.get(key) ||
-                lastTextBySession.get(String(data.sessionID || "")) ||
-                lastReasonBySession.get(String(data.sessionID || "")) ||
-                "",
-              600,
-            )
+              reasonByMsg.get(key) ||
+              lastTextBySession.get(String(data.sessionID || "")) ||
+              lastReasonBySession.get(String(data.sessionID || "")) ||
+              ""
+            const why = cleanWhy(rawWhy, whyMaxChars)
+            const context = await resolveContext(eventDir)
+
+            // Non ripetere la stessa motivazione per ogni tool call dello stesso turno.
+            let loggedWhy = why
+            if (why && lastWhyByContext.get(context) === why) loggedWhy = ""
+            else if (why) {
+              lastWhyByContext.set(context, why)
+              if (lastWhyByContext.size > 200) lastWhyByContext.clear()
+            }
 
             if (e.type === "session.tool.called") {
               const detail = includeDetail ? summarize(data.input) : ""
               enqueue({
-                context: await resolveContext(eventDir),
+                context,
                 action: `tool \`${name}\``,
                 detail,
-                why,
-                tags: buildTags(detail, why),
+                why: loggedWhy,
+                tags: buildTags(detail, loggedWhy || why, maxTags),
                 session: shortSession(data.sessionID),
                 ts: Date.now(),
               })
             } else if (e.type === "session.tool.failed") {
               const message = data?.error?.message ? trunc(String(data.error.message)) : summarize(data.error)
               enqueue({
-                context: await resolveContext(eventDir),
+                context,
                 action: `tool \`${name}\` (errore)`,
                 detail: message,
-                why,
-                tags: buildTags(message, why),
+                why: loggedWhy,
+                tags: buildTags(message, loggedWhy || why, maxTags),
                 session: shortSession(data.sessionID),
                 ts: Date.now(),
               })
