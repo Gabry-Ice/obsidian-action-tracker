@@ -24,7 +24,7 @@ Il progetto è composto da due parti che lavorano insieme:
 - **Log leggibili**: rotazione automatica oltre 150 KB in `Action Log/_archive/`; indice senza tag generici.
 - **Voci essenziali**: i tool di sola lettura non sono registrati, il "Perché" è breve e non ripetuto, max 2 tag per voce.
 - **Fallback**: se Obsidian è chiuso, il bridge scrive direttamente il Markdown nel vault — il tracciamento non si interrompe mai.
-- **Auto-start**: all'apertura del plugin, se Obsidian non è attivo viene avviato automaticamente (URI `obsidian://`) e si attende che l'endpoint risponda — niente problemi di connettività.
+- **Auto-start**: all'apertura del plugin, se Obsidian non è attivo viene avviato automaticamente **in background senza finestra visibile** e si attende che l'endpoint risponda — nessun furto di focus, nessun problema di connettività.
 
 ## Architettura
 

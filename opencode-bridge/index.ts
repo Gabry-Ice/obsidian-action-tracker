@@ -6,7 +6,7 @@ import { execFile, spawn } from "node:child_process"
 import { promisify } from "node:util"
 
 /**
- * obsidian-action-log (auto-start Obsidian)
+ * obsidian-action-log (auto-start Obsidian in background)
  *
  * Bridge OpenCode -> vault Obsidian. Per ogni tool call dell'agente invia una voce al
  * plugin Obsidian "Action Tracker" via HTTP locale (POST /log). Se l'endpoint non è
@@ -371,25 +371,57 @@ export default Plugin.define({
       await fs.unlink(startLockPath).catch(() => {})
     }
 
-    function launchObsidian(): boolean {
+    // Trova l'eseguibile di Obsidian: opzione/esenv, registro del protocollo, percorsi comuni.
+    async function findObsidianExe(): Promise<string | undefined> {
+      const explicit = options.obsidianPath ?? process.env.OBSIDIAN_EXE
+      if (explicit && existsSync(explicit)) return explicit
+      if (!IS_WINDOWS) return undefined
+
       try {
-        const exe = options.obsidianPath ?? process.env.OBSIDIAN_EXE
-        if (exe && existsSync(exe)) {
-          spawn(exe, [], { detached: true, stdio: "ignore" }).unref()
+        const { stdout } = await execFileAsync(
+          "reg",
+          ["query", "HKCR\\obsidian\\shell\\open\\command", "/ve"],
+          { timeout: 3000, windowsHide: true },
+        )
+        const match = String(stdout).match(/"([^"]+\.exe)"/i)
+        if (match && existsSync(match[1])) return match[1]
+      } catch {
+        /* registro non disponibile */
+      }
+
+      const local = process.env.LOCALAPPDATA ?? ""
+      const candidates = [
+        join(local, "Obsidian", "Obsidian.exe"),
+        "C:\\Program Files\\Obsidian\\Obsidian.exe",
+        "F:\\Obsidian\\Obsidian.exe",
+      ]
+      return candidates.find((p) => existsSync(p))
+    }
+
+    async function launchObsidian(): Promise<boolean> {
+      try {
+        if (IS_WINDOWS) {
+          const exe = await findObsidianExe()
+          if (!exe) {
+            console.warn(`[${PLUGIN_ID}] eseguibile Obsidian non trovato: usa obsidianPath o OBSIDIAN_EXE`)
+            return false
+          }
+          // windowsHide: true -> nessuna finestra visibile, nessun furto di focus.
+          spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref()
           return true
         }
-        const uri = options.obsidianUri ?? `obsidian://open?vault=${encodeURIComponent(vaultName)}`
-        if (IS_WINDOWS) {
-          spawn("cmd.exe", ["/c", "start", "", uri], {
+        if (process.platform === "darwin") {
+          // -g: apre senza portare l'app in primo piano.
+          spawn("/usr/bin/open", ["-g", options.obsidianUri ?? `obsidian://open?vault=${encodeURIComponent(vaultName)}`], {
             detached: true,
             stdio: "ignore",
-            windowsHide: true,
           }).unref()
-        } else if (process.platform === "darwin") {
-          spawn("open", [uri], { detached: true, stdio: "ignore" }).unref()
-        } else {
-          spawn("xdg-open", [uri], { detached: true, stdio: "ignore" }).unref()
+          return true
         }
+        spawn("xdg-open", [options.obsidianUri ?? `obsidian://open?vault=${encodeURIComponent(vaultName)}`], {
+          detached: true,
+          stdio: "ignore",
+        }).unref()
         return true
       } catch (e) {
         console.error(`[${PLUGIN_ID}] avvio Obsidian fallito`, e)
@@ -414,7 +446,7 @@ export default Plugin.define({
 
       try {
         if (await endpointUp()) return
-        const launched = launchObsidian()
+        const launched = await launchObsidian()
         const ok = await waitForEndpoint(startupTimeoutMs)
         enqueue({
           context: "Sistema",

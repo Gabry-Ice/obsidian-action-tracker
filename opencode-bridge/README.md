@@ -7,6 +7,20 @@ Bridge che invia al vault Obsidian una voce per ogni **tool call** dell'agente O
 - **Auto-start di Obsidian**: all'apertura del plugin, se Obsidian non è attivo lo avvia da solo
   e attende che l'endpoint risponda, così non ci sono problemi di connettività.
 
+## Avvio in background
+
+All'apertura di OpenCode il bridge avvia Obsidian **senza rubare il focus**:
+- **Windows**: l'eseguibile viene avviato come processo in background con `windowsHide` — **nessuna finestra visibile**, nessun furto di focus e nessuna finestra che si mette davanti alle altre app;
+- **macOS**: `open -g` (apre senza attivare l'app);
+- **Linux**: `xdg-open`.
+
+L'eseguibile viene cercato in `obsidianPath` / env `OBSIDIAN_EXE`, nel registro del protocollo
+`obsidian://`, poi nei percorsi comuni. Se non lo trova, usa l'URI `obsidian://`.
+Per disattivare: `autoStartObsidian: false`.
+
+Quando vuoi usare Obsidian, aprilo normalmente (icona o `obsidian://open?vault=Vault1`):
+il processo già in background verrà riutilizzato e comparirà la finestra.
+
 ## Auto-start
 
 All'avvio del plugin (`setup`):
