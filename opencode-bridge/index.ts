@@ -6,16 +6,16 @@ import { execFile, spawn } from "node:child_process"
 import { promisify } from "node:util"
 
 /**
- * obsidian-action-log (auto-start Obsidian in background)
+ * obsidian-action-log (starts Obsidian in the background)
  *
- * Bridge OpenCode -> vault Obsidian. Per ogni tool call dell'agente invia una voce al
- * plugin Obsidian "Action Tracker" via HTTP locale (POST /log). Se l'endpoint non è
- * raggiungibile scrive direttamente il file Markdown nel vault.
+ * OpenCode -> Obsidian vault bridge. For every agent tool call it sends an entry to the
+ * Obsidian "Action Tracker" plugin over local HTTP (POST /log). If the endpoint is
+ * unreachable, it writes the Markdown file directly into the vault.
  *
- * Ogni voce contiene:
- *  - l'azione e il dettaglio (comando/percorso)
- *  - il "perché": il testo/ragionamento dell'assistente che precede il tool call
- *  - tag `#topic/...` per collegare nel grafo i compiti simili
+ * Each entry contains:
+ *  - the action and its detail (command/path)
+ *  - the "why": the assistant's text/reasoning preceding the tool call
+ *  - `#topic/...` tags to link similar tasks in the graph
  */
 
 interface Options {
@@ -25,23 +25,23 @@ interface Options {
   logFolder?: string
   context?: string
   includeInputDetail?: boolean
-  /** Tool da non registrare (default: read, glob, grep, list). */
+  /** Tools that are not logged (default: read, glob, grep, list). */
   excludeTools?: string[]
-  /** Lunghezza massima del "Perché" (default 220). */
+  /** Maximum length of the rationale (default 220). */
   whyMaxChars?: number
-  /** Numero massimo di tag per voce (default 2). */
+  /** Maximum number of tags per entry (default 2). */
   maxTags?: number
-  /** Avvia Obsidian automaticamente se non è in esecuzione (default true). */
+  /** Start Obsidian automatically if it is not running (default true). */
   autoStartObsidian?: boolean
-  /** Percorso esplicito dell'eseguibile di Obsidian (opzionale). */
+  /** Explicit path to the Obsidian executable (optional). */
   obsidianPath?: string
-  /** Nome del vault da aprire via URI (default: nome cartella del vault). */
+  /** Vault name to open via URI (default: vault folder name). */
   obsidianVaultName?: string
-  /** URI esplicito per avviare Obsidian (opzionale). */
+  /** Explicit launch URI for Obsidian (optional). */
   obsidianUri?: string
-  /** URL di health check (default derivato da `url`). */
+  /** Health-check URL (default derived from `url`). */
   healthUrl?: string
-  /** Tempo massimo di attesa dell'avvio di Obsidian in ms (default 30000). */
+  /** Maximum wait for Obsidian startup in ms (default 30000). */
   startupTimeoutMs?: number
 }
 
@@ -62,8 +62,8 @@ const IS_WINDOWS = process.platform === "win32"
 
 const execFileAsync = promisify(execFile)
 
-// Parole chiave usate per ricavare i tag degli argomenti (compiti simili).
-// Solo argomenti "di progetto": evita tag generici che appiattiscono il grafo.
+// Keywords used to derive topic tags (similar tasks).
+// Only "project" topics: generic tags would flatten the graph.
 const TOPIC_KEYWORDS = [
   "unity",
   "unreal",
@@ -119,7 +119,7 @@ function oneLine(value: string, size = 600): string {
   return s.length > size ? s.slice(0, size - 1) + "…" : s
 }
 
-// Trasforma il preambolo dell'assistente in una motivazione breve e leggibile.
+// Turn the assistant's preamble into a short, readable rationale.
 function cleanWhy(value: string, size = 220): string {
   let s = String(value || "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -216,7 +216,7 @@ function formatHeader(context: string, date: string): string {
     "tags:\n  - action-log\n" +
     "---\n\n" +
     `# Action Log — ${context}\n\n` +
-    "> Indice: [[00 - Index]]\n\n"
+    "> Index: [[00 - Index]]\n\n"
   )
 }
 
@@ -225,7 +225,7 @@ function formatLine(entry: Entry, d: Date): string {
   const detail = entry.detail ? ` — ${entry.detail}` : ""
   const session = entry.session ? ` · \`${entry.session}\`` : ""
   let out = `- \`${time}\` **${entry.action}**${detail}${session}\n`
-  if (entry.why) out += `  - **Perché:** ${entry.why}\n`
+  if (entry.why) out += `  - **Why:** ${entry.why}\n`
   if (entry.tags && entry.tags.length > 0) {
     const tags = entry.tags.map((t) => "#" + sanitizeTag(t)).filter((t) => t !== "#")
     if (tags.length > 0) out += `  - ${tags.join(" ")}\n`
@@ -371,7 +371,7 @@ export default Plugin.define({
       await fs.unlink(startLockPath).catch(() => {})
     }
 
-    // Trova l'eseguibile di Obsidian: opzione/esenv, registro del protocollo, percorsi comuni.
+    // Find the Obsidian executable: option/env var, protocol registry, common paths.
     async function findObsidianExe(): Promise<string | undefined> {
       const explicit = options.obsidianPath ?? process.env.OBSIDIAN_EXE
       if (explicit && existsSync(explicit)) return explicit
@@ -386,7 +386,7 @@ export default Plugin.define({
         const match = String(stdout).match(/"([^"]+\.exe)"/i)
         if (match && existsSync(match[1])) return match[1]
       } catch {
-        /* registro non disponibile */
+        /* registry unavailable */
       }
 
       const local = process.env.LOCALAPPDATA ?? ""
@@ -403,15 +403,15 @@ export default Plugin.define({
         if (IS_WINDOWS) {
           const exe = await findObsidianExe()
           if (!exe) {
-            console.warn(`[${PLUGIN_ID}] eseguibile Obsidian non trovato: usa obsidianPath o OBSIDIAN_EXE`)
+            console.warn(`[${PLUGIN_ID}] Obsidian executable not found: set obsidianPath or OBSIDIAN_EXE`)
             return false
           }
-          // windowsHide: true -> nessuna finestra visibile, nessun furto di focus.
+          // windowsHide: true -> no visible window, no focus stolen.
           spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref()
           return true
         }
         if (process.platform === "darwin") {
-          // -g: apre senza portare l'app in primo piano.
+          // -g: opens without bringing the app to the foreground.
           spawn("/usr/bin/open", ["-g", options.obsidianUri ?? `obsidian://open?vault=${encodeURIComponent(vaultName)}`], {
             detached: true,
             stdio: "ignore",
@@ -424,12 +424,12 @@ export default Plugin.define({
         }).unref()
         return true
       } catch (e) {
-        console.error(`[${PLUGIN_ID}] avvio Obsidian fallito`, e)
+        console.error(`[${PLUGIN_ID}] Obsidian launch failed`, e)
         return false
       }
     }
 
-    // Se Obsidian non è attivo lo avvia, poi attende che l'endpoint risponda.
+    // If Obsidian is not running, start it, then wait for the endpoint to respond.
     async function ensureObsidian(): Promise<void> {
       if (!autoStartObsidian) return
       if (await endpointUp()) return
@@ -449,15 +449,15 @@ export default Plugin.define({
         const launched = await launchObsidian()
         const ok = await waitForEndpoint(startupTimeoutMs)
         enqueue({
-          context: "Sistema",
-          action: ok ? "obsidian avviato (auto-start)" : "obsidian non raggiungibile",
-          detail: ok ? `Endpoint ${healthUrl} attivo.` : `Timeout (${startupTimeoutMs} ms) in attesa dell'endpoint.`,
-          why: "Avvio automatico di Obsidian all'apertura del plugin per garantire la connettività del log.",
+          context: "System",
+          action: ok ? "obsidian started (auto-start)" : "obsidian unreachable",
+          detail: ok ? `Endpoint ${healthUrl} active.` : `Timeout (${startupTimeoutMs} ms) waiting for the endpoint.`,
+          why: "Automatic startup of Obsidian when the plugin loads, to keep the log endpoint available.",
           tags: ["topic/obsidian"],
           ts: Date.now(),
         })
         if (!launched && !ok) {
-          console.warn(`[${PLUGIN_ID}] impossibile avviare Obsidian automaticamente`)
+          console.warn(`[${PLUGIN_ID}] unable to start Obsidian automatically`)
         }
       } finally {
         await releaseStartLock()
@@ -495,7 +495,7 @@ export default Plugin.define({
         if (!exists) await fs.writeFile(file, formatHeader(context, formatDate(d)), "utf8")
         await fs.appendFile(file, formatLine(entry, d), "utf8")
       } catch {
-        /* silenzioso */
+        /* silent */
       }
     }
 
@@ -540,7 +540,7 @@ export default Plugin.define({
             const data = e.data ?? {}
             const key = msgKey(data.sessionID, data.assistantMessageID)
 
-            // Accumula testo/ragionamento dell'assistente per ricavare il "perché".
+            // Accumulate the assistant's text/reasoning to derive the "why".
             if (e.type === "session.text.delta") {
               textByMsg.set(key, (textByMsg.get(key) ?? "") + String(data.delta ?? ""))
               if (textByMsg.size > 1500) textByMsg.clear()
@@ -587,7 +587,7 @@ export default Plugin.define({
             const why = cleanWhy(rawWhy, whyMaxChars)
             const context = await resolveContext(eventDir)
 
-            // Non ripetere la stessa motivazione per ogni tool call dello stesso turno.
+            // Do not repeat the same rationale for every tool call in the same turn.
             let loggedWhy = why
             if (why && lastWhyByContext.get(context) === why) loggedWhy = ""
             else if (why) {
@@ -620,12 +620,12 @@ export default Plugin.define({
             }
           }
         } catch {
-          /* stream interrotto */
+          /* stream aborted */
         }
       })()
     }
 
-    // Avvia Obsidian all'apertura del plugin se non è già attivo (fire-and-forget).
+    // Start Obsidian when the plugin loads if it is not already running (fire-and-forget).
     void ensureObsidian().catch(() => {})
 
     return () => {

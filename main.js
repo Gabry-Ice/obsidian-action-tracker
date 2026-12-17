@@ -1,23 +1,23 @@
 "use strict";
 
 /*
- * Action Tracker — plugin Obsidian
+ * Action Tracker - Obsidian plugin
  *
- * Registra nel vault, organizzate per contesto, due tipi di eventi:
- *  1. Le azioni inviate dal bridge OpenCode via HTTP locale  (POST /log)
- *  2. Le modifiche ai file del vault (create/modify/rename/delete)
+ * Records two kinds of events in the vault, organized by context:
+ *  1. Actions sent by the OpenCode bridge over local HTTP (POST /log)
+ *  2. Vault file changes (create/modify/rename/delete)
  *
- * Ogni voce contiene anche:
- *  - il "perché" (spiegazione fornita dal bridge)
- *  - tag #topic/... per collegare nel grafo i compiti simili
+ * Each entry also contains:
+ *  - the "why" (rationale provided by the bridge)
+ *  - #topic/... tags to link similar tasks in the graph
  *
- * Viene inoltre generata una nota indice "00 - Index.md" che collega tutti i
- * contesti e raggruppa gli argomenti condivisi.
+ * It also generates an index note "00 - Index.md" that links all contexts
+ * and groups shared topics.
  *
- * Endpoint locale (solo loopback):
+ * Local endpoint (loopback only):
  *   GET  http://127.0.0.1:27371/health
  *   POST http://127.0.0.1:27371/log
- *        body JSON: { context, action, detail?, why?, tags?, session?, ts? }
+ *        JSON body: { context, action, detail?, why?, tags?, session?, ts? }
  */
 
 const { Plugin, PluginSettingTab, Setting, Notice, Modal } = require("obsidian");
@@ -82,17 +82,17 @@ function formatHeader(context, date) {
     "tags:\n  - action-log\n" +
     "---\n\n" +
     `# Action Log — ${context}\n\n` +
-    "> Indice: [[00 - Index]]\n\n"
+    "> Index: [[00 - Index]]\n\n"
   );
 }
 
 function formatLine(entry, d) {
   const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  const action = entry.action || "azione";
+  const action = entry.action || "action";
   const detail = entry.detail ? ` — ${entry.detail}` : "";
   const session = entry.session ? ` · \`${entry.session}\`` : "";
   let out = `- \`${time}\` **${action}**${detail}${session}\n`;
-  if (entry.why) out += `  - **Perché:** ${entry.why}\n`;
+  if (entry.why) out += `  - **Why:** ${entry.why}\n`;
   if (entry.tags && entry.tags.length > 0) {
     const tags = entry.tags.map((t) => "#" + sanitizeTag(t)).filter((t) => t !== "#");
     if (tags.length > 0) out += `  - ${tags.join(" ")}\n`;
@@ -111,25 +111,25 @@ class RecordActionModal extends Modal {
 
   onOpen() {
     const { contentEl } = this;
-    contentEl.createEl("h3", { text: "Registra azione" });
+    contentEl.createEl("h3", { text: "Record an action" });
 
     new Setting(contentEl)
-      .setName("Contesto")
-      .setDesc("Es. phonebox, nome repo GitHub, Generale")
-      .addText((t) => t.setPlaceholder("Generale").onChange((v) => (this.context = v)));
+      .setName("Context")
+      .setDesc("E.g. phonebox, a GitHub repo name, General")
+      .addText((t) => t.setPlaceholder("General").onChange((v) => (this.context = v)));
 
     new Setting(contentEl)
-      .setName("Cosa è stato fatto")
-      .addTextArea((t) => t.setPlaceholder("Azione / comando").onChange((v) => (this.detail = v)));
+      .setName("What was done")
+      .addTextArea((t) => t.setPlaceholder("Action / command").onChange((v) => (this.detail = v)));
 
     new Setting(contentEl)
-      .setName("Perché")
-      .setDesc("Motivazione dell'azione")
-      .addTextArea((t) => t.setPlaceholder("Perché è stato fatto").onChange((v) => (this.why = v)));
+      .setName("Why")
+      .setDesc("Reason for the action")
+      .addTextArea((t) => t.setPlaceholder("Why it was done").onChange((v) => (this.why = v)));
 
     new Setting(contentEl).addButton((b) =>
       b
-        .setButtonText("Salva")
+        .setButtonText("Save")
         .setCta()
         .onClick(() => {
           this.onSubmit({ context: this.context, detail: this.detail, why: this.why });
@@ -155,20 +155,20 @@ class ActionTracker extends Plugin {
     this.statusEl = this.addStatusBarItem();
     this.statusEl.setText("Action Tracker");
 
-    this.addRibbonIcon("list-plus", "Registra azione", () => this.openRecordModal());
+    this.addRibbonIcon("list-plus", "Record an action", () => this.openRecordModal());
     this.addCommand({
       id: "record-action",
-      name: "Registra azione nel log",
+      name: "Record an action in the log",
       callback: () => this.openRecordModal(),
     });
     this.addCommand({
       id: "refresh-index",
-      name: "Aggiorna indice dei log",
+      name: "Refresh the log index",
       callback: () => this.refreshIndex(),
     });
     this.addCommand({
       id: "rotate-logs",
-      name: "Ruota i log grandi ora",
+      name: "Rotate large logs now",
       callback: () => {
         const dir = this.logDir();
         if (!dir) return;
@@ -178,7 +178,7 @@ class ActionTracker extends Plugin {
             this.rotateIfNeeded(f.replace(/\.md$/i, ""), path.join(dir, f));
           }
           this.refreshIndex();
-          new Notice("Rotazione completata");
+          new Notice("Rotation complete");
         } catch (e) {
           console.error("[action-tracker] rotate command", e);
         }
@@ -194,7 +194,7 @@ class ActionTracker extends Plugin {
 
     setTimeout(() => this.refreshIndex(), 1200);
 
-    new Notice(`Action Tracker attivo (porta ${this.settings.port})`);
+    new Notice(`Action Tracker active (port ${this.settings.port})`);
   }
 
   onunload() {
@@ -231,7 +231,7 @@ class ActionTracker extends Plugin {
   }
 
   registerVaultEvents() {
-    // Ignora gli eventi dei primi 3s (scansione iniziale del vault all'avvio).
+    // Ignore events from the first 3s (initial vault scan on startup).
     const skip = (file) => !file || this.isInLogFolder(file.path) || Date.now() - this.loadedAt < 3000;
 
     this.registerEvent(
@@ -283,7 +283,7 @@ class ActionTracker extends Plugin {
       context: this.settings.vaultContext,
       action: `vault ${action}`,
       detail,
-      why: "Modifica del vault rilevata automaticamente dal watcher.",
+      why: "Vault change detected automatically by the watcher.",
       tags: ["vault"],
     });
   }
@@ -295,7 +295,7 @@ class ActionTracker extends Plugin {
     }).open();
   }
 
-  // Ruota i log troppo grandi in Action Log/_archive per tenere le note leggibili.
+  // Rotate oversized logs into Action Log/_archive to keep notes readable.
   rotateIfNeeded(context, file) {
     if (!this.settings.rotate) return;
     try {
@@ -318,7 +318,7 @@ class ActionTracker extends Plugin {
   appendEntry(entry) {
     const dir = this.logDir();
     if (!dir) {
-      console.error("[action-tracker] basePath non disponibile");
+      console.error("[action-tracker] basePath unavailable");
       return;
     }
     try {
@@ -333,7 +333,7 @@ class ActionTracker extends Plugin {
       }
 
       const full = {
-        action: entry.action || "azione",
+        action: entry.action || "action",
         detail: entry.detail ? oneLine(entry.detail, 300) : "",
         why: entry.why ? oneLine(entry.why, 600) : "",
         session: entry.session || "",
@@ -347,7 +347,7 @@ class ActionTracker extends Plugin {
     }
   }
 
-  // Rigenera la nota indice che collega tutti i contesti e raggruppa i topic condivisi.
+  // Regenerate the index note that links all contexts and groups shared topics.
   refreshIndex() {
     const dir = this.logDir();
     if (!dir) return;
@@ -391,19 +391,19 @@ class ActionTracker extends Plugin {
       lines.push("  - index");
       lines.push("---");
       lines.push("");
-      lines.push("# Action Log — Indice");
+      lines.push("# Action Log — Index");
       lines.push("");
       lines.push(
-        "Hub dei log per contesto. Le note sono collegate tra loro dai tag `#topic/...` " +
-          "che indicano i compiti simili.",
+        "Hub for logs by context. Notes are linked through `#topic/...` tags " +
+          "that indicate similar tasks.",
       );
       lines.push("");
-      lines.push("## Contesti");
+      lines.push("## Contexts");
       lines.push("");
       if (contexts.length === 0) {
-        lines.push("_Nessun log ancora._");
+        lines.push("_No logs yet._");
       } else {
-        for (const c of contexts) lines.push(`- [[${c.name}]] — ${c.count} voci`);
+        for (const c of contexts) lines.push(`- [[${c.name}]] — ${c.count} entries`);
       }
 
       const shared = [...topicMap.entries()]
@@ -411,10 +411,10 @@ class ActionTracker extends Plugin {
         .sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]));
 
       lines.push("");
-      lines.push("## Compiti simili (argomenti condivisi)");
+      lines.push("## Similar tasks (shared topics)");
       lines.push("");
       if (shared.length === 0) {
-        lines.push("_Nessun argomento condiviso tra più contesti (ancora)._");
+        lines.push("_No topic shared by multiple contexts (yet)._");
       } else {
         for (const [tag, set] of shared) {
           lines.push(`### #${tag}`);
@@ -486,7 +486,7 @@ class ActionTracker extends Plugin {
 
     this.server.on("error", (e) => {
       console.error("[action-tracker] server", e);
-      new Notice(`Action Tracker: porta ${port} non disponibile`);
+      new Notice(`Action Tracker: port ${port} unavailable`);
     });
 
     try {
@@ -529,8 +529,8 @@ class ActionTrackerSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     new Setting(containerEl)
-      .setName("Cartella log")
-      .setDesc("Cartella nel vault in cui salvare i log (una nota per contesto).")
+      .setName("Log folder")
+      .setDesc("Vault subfolder where logs are saved (one note per context).")
       .addText((t) =>
         t.setValue(this.plugin.settings.logFolder).onChange(async (v) => {
           this.plugin.settings.logFolder = v || "Action Log";
@@ -539,8 +539,8 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Porta HTTP")
-      .setDesc("Endpoint locale per il bridge OpenCode (127.0.0.1).")
+      .setName("HTTP port")
+      .setDesc("Local endpoint for the OpenCode bridge (127.0.0.1).")
       .addText((t) =>
         t.setValue(String(this.plugin.settings.port)).onChange(async (v) => {
           const n = parseInt(v, 10);
@@ -552,8 +552,8 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Contesto modifiche vault")
-      .setDesc("Nome del file di log per create/modify/rename/delete.")
+      .setName("Vault changes context")
+      .setDesc("Log file name for create/modify/rename/delete events.")
       .addText((t) =>
         t.setValue(this.plugin.settings.vaultContext).onChange(async (v) => {
           this.plugin.settings.vaultContext = v || "Vault";
@@ -562,8 +562,8 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Traccia modifiche del vault")
-      .setDesc("Registra create/modify/rename/delete dei file del vault.")
+      .setName("Track vault changes")
+      .setDesc("Record create/modify/rename/delete of vault files.")
       .addToggle((t) =>
         t.setValue(this.plugin.settings.trackVaultChanges).onChange(async (v) => {
           this.plugin.settings.trackVaultChanges = v;
@@ -572,8 +572,8 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Dimensione massima log (KB)")
-      .setDesc("Oltre questa dimensione la nota viene archiviata in _archive e ricreato un log pulito.")
+      .setName("Max log size (KB)")
+      .setDesc("Above this size the note is archived in _archive and a fresh log is created.")
       .addText((t) =>
         t.setValue(String(this.plugin.settings.maxFileKB)).onChange(async (v) => {
           const n = parseInt(v, 10);
@@ -585,8 +585,8 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Rotazione automatica")
-      .setDesc("Archivia automaticamente i log che superano la dimensione massima.")
+      .setName("Automatic rotation")
+      .setDesc("Automatically archive logs that exceed the maximum size.")
       .addToggle((t) =>
         t.setValue(this.plugin.settings.rotate).onChange(async (v) => {
           this.plugin.settings.rotate = v;

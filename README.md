@@ -1,137 +1,141 @@
 # obsidian-action-tracker
 
-Tieni traccia di **ogni azione dell'agente [OpenCode](https://opencode.ai)** e delle **modifiche al tuo vault Obsidian**, salvando tutto in note Markdown organizzate per contesto — con la spiegazione del *perché* e con i nodi collegati per compiti simili.
+Track **every action of the [OpenCode](https://opencode.ai) agent** and **changes to your Obsidian vault**, saving everything into Markdown notes organized by context — with the rationale behind each action and topic links that connect similar tasks.
 
-Il progetto è composto da due parti che lavorano insieme:
+The project consists of two parts that work together:
 
-| Parte | Dove gira | Ruolo |
+| Part | Runs in | Role |
 | --- | --- | --- |
-| **Action Tracker** | Obsidian (plugin, desktop) | Espone un endpoint HTTP locale, annota le modifiche del vault e genera l'indice |
-| **obsidian-action-log** | OpenCode (plugin server) | Intercetta i tool call dell'agente e li invia al vault |
+| **Action Tracker** | Obsidian (desktop plugin) | Exposes a local HTTP endpoint, records vault changes, and generates the index |
+| **obsidian-action-log** | OpenCode (server plugin) | Intercepts the agent's tool calls and sends them to the vault |
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
-## Cosa fa
+## Features
 
-- **Traccia le azioni dell'agente**: ogni tool call (shell, write, edit, MCP, …) finisce nel vault.
-- **Traccia le modifiche del vault**: file creati / modificati / rinominati / eliminati.
-- **Organizza per contesto**: nome del repo git → nome della cartella → `Generale`; le modifiche del vault vanno in `Vault`.
-- **Spiega il perché**: cattura il testo/ragionamento dell'assistente che precede il tool call e lo salva come `**Perché:**`.
-- **Collega i compiti simili**: tag `#topic/...` (es. `#topic/git`, `#topic/unity`) che nel **grafo** di Obsidian uniscono le note con argomenti condivisi.
-- **Indice automatico**: `Action Log/00 - Index.md` collega tutti i contesti e raggruppa gli argomenti condivisi.
-- **Log leggibili**: rotazione automatica oltre 150 KB in `Action Log/_archive/`; indice senza tag generici.
-- **Voci essenziali**: i tool di sola lettura non sono registrati, il "Perché" è breve e non ripetuto, max 2 tag per voce.
-- **Fallback**: se Obsidian è chiuso, il bridge scrive direttamente il Markdown nel vault — il tracciamento non si interrompe mai.
-- **Auto-start**: all'apertura del plugin, se Obsidian non è attivo viene avviato automaticamente **in background senza finestra visibile** e si attende che l'endpoint risponda — nessun furto di focus, nessun problema di connettività.
+- **Agent action logging**: every tool call (shell, write, edit, MCP, ...) is written to the vault.
+- **Vault change logging**: files created / modified / renamed / deleted.
+- **Organized by context**: git repo name → folder name → `General`; vault changes go to `Vault`.
+- **Rationale**: captures the assistant's text/reasoning preceding the tool call and stores it as `**Why:**`.
+- **Similar tasks linked**: `#topic/...` tags (for example `#topic/git`, `#topic/unity`) connect notes about the same subject in the Obsidian **graph**.
+- **Automatic index**: `Action Log/00 - Index.md` links all contexts and groups shared topics.
+- **Readable logs**: automatic rotation above 150 KB into `Action Log/_archive/`; the index omits generic tags.
+- **Concise entries**: read-only tools are skipped, the rationale is short and not repeated, at most 2 tags per entry.
+- **Fallback**: if Obsidian is closed, the bridge writes the Markdown directly to the vault — tracking never stops.
+- **Auto-start**: when the plugin loads, if Obsidian is not running it is started **in the background with no visible window** — no focus stealing, no connectivity issues.
 
-## Architettura
+## Architecture
 
 ```text
-OpenCode (agente)
-   │  ogni tool call + testo "perché"
-   ▼
-Plugin OpenCode "obsidian-action-log"
-   │  HTTP POST /log
-   ▼
-Plugin Obsidian "Action Tracker"  ──▶  Action Log/<contesto>.md
-   ▲                                         │
-   └── watcher vault (create/modify/…) ──────┘
-                                             ▼
-                                    Action Log/00 - Index.md
+OpenCode (agent)
+   |  every tool call + "why" text
+   v
+OpenCode plugin "obsidian-action-log"
+   |  HTTP POST /log
+   v
+Obsidian plugin "Action Tracker"  --->  Action Log/<context>.md
+   ^                                           |
+   +---- vault watcher (create/modify/...) ----+
+                                               v
+                                      Action Log/00 - Index.md
 ```
 
 ---
 
-## Installazione
+## Installation
 
-### 1. Plugin Obsidian
+### 1. Obsidian plugin
 
-Il plugin è **solo desktop** (usa Node `http`/`fs`).
+The plugin is **desktop-only** (it uses Node `http`/`fs`).
 
-**Manuale:**
-1. Copia `main.js` e `manifest.json` in `<Vault>/.obsidian/plugins/action-tracker/`.
-2. Obsidian → **Impostazioni → Plugin della community** → disattiva la *Modalità limitata* e attiva **Action Tracker**.
-3. In basso deve comparire `Action Tracker :27371`.
+**Manual:**
+1. Copy `main.js` and `manifest.json` into `<Vault>/.obsidian/plugins/action-tracker/`.
+2. Obsidian → **Settings → Community plugins** → turn off *Restricted Mode* and enable **Action Tracker**.
+3. The status bar should show `Action Tracker :27371`.
 
-**Con [BRAT](https://github.com/TfTHacker/obsidian42-brat):** aggiungi il repository
-`Gabry-Ice/obsidian-action-tracker` (usa l'ultima release).
+**With [BRAT](https://github.com/TfTHacker/obsidian42-brat):** add the repository
+`Gabry-Ice/obsidian-action-tracker` (uses the latest release).
 
-### 2. Bridge OpenCode
+### 2. OpenCode bridge
 
 ```sh
 opencode plugin add github:Gabry-Ice/obsidian-action-tracker#main::path:opencode-bridge
 ```
 
-Oppure copia la cartella `opencode-bridge/` in `~/.config/opencode/plugins/obsidian-action-log/`.
+Or copy the `opencode-bridge/` folder into `~/.config/opencode/plugins/obsidian-action-log/`.
 
-Avvia OpenCode e verifica:
+Start OpenCode and verify:
 
 ```sh
-opencode mcp list      # oppure apri /mcps
+opencode mcp list      # or open /mcps in the TUI
 ```
 
 ---
 
-## Formato del log
+## Log format
 
 ```markdown
 - `19:53:22` **tool `shell`** — command: npm test · `d853b6d8`
-  - **Perché:** eseguo i test per verificare che la modifica non abbia rotto nulla.
-  - #topic/node #topic/git
+  - **Why:** Running the tests to make sure the change did not break anything.
+  - #topic/git #topic/mcp
 ```
 
-- `Perché`: spiegazione catturata dall'assistente (fallback all'ultima spiegazione della sessione).
-- Tag `#topic/...`: alimentano i collegamenti nel grafo di Obsidian.
+- `Why`: the rationale captured from the assistant (falls back to the last explanation in the session).
+- `#topic/...` tags: feed the links in the Obsidian graph.
 
-## Indice e compiti simili
+## Index and similar tasks
 
-`Action Log/00 - Index.md` viene rigenerato automaticamente:
+`Action Log/00 - Index.md` is regenerated automatically:
 
 ```markdown
-## Contesti
-- [[Generale]] — 44 voci
-- [[Vault]] — 10 voci
+## Contexts
+- [[General]] — 44 entries
+- [[Vault]] — 10 entries
 
-## Compiti simili (argomenti condivisi)
+## Similar tasks (shared topics)
 ### #topic/git
-- [[Generale]]
-- [[ProgettoA]]
+- [[General]]
+- [[ProjectA]]
 ```
 
-Nel **grafo** di Obsidian: il nodo `00 - Index` collega tutti i contesti, e i nodi `#topic/...` collegano le note con compiti simili.
+In the Obsidian **graph**, the `00 - Index` node connects all contexts and the `#topic/...` nodes connect notes about similar tasks.
 
 ---
 
-## Configurazione
+## Configuration
 
-### Plugin Obsidian (Impostazioni → Action Tracker)
+### Obsidian plugin (Settings → Action Tracker)
 
-| Impostazione | Default | Descrizione |
+| Setting | Default | Description |
 | --- | --- | --- |
-| Cartella log | `Action Log` | Sottocartella del vault |
-| Porta HTTP | `27371` | Endpoint locale (`127.0.0.1`) |
-| Contesto modifiche vault | `Vault` | Nome del log per le modifiche |
-| Traccia modifiche del vault | on | Watcher create/modify/rename/delete |
-| Dimensione massima log | `150` KB | Soglia di rotazione |
-| Rotazione automatica | on | Archivia i log grandi in `_archive/` |
+| Log folder | `Action Log` | Subfolder inside the vault |
+| HTTP port | `27371` | Local endpoint (`127.0.0.1`) |
+| Vault changes context | `Vault` | Log file name for vault changes |
+| Track vault changes | on | Watcher for create/modify/rename/delete |
+| Max log size (KB) | `150` | Rotation threshold |
+| Automatic rotation | on | Archive large logs in `_archive/` |
 
-### Bridge OpenCode (opzioni)
+### OpenCode bridge (options)
 
-| Campo | Default | Descrizione |
+| Option | Default | Description |
 | --- | --- | --- |
-| `enabled` | `true` | Disattiva il bridge |
-| `url` | `http://127.0.0.1:27371/log` | Endpoint del plugin Obsidian |
-| `vaultPath` | `F:\Obsidian_Vaults\Vault1\Vault1` | Vault per il fallback (o env `OBSIDIAN_VAULT_PATH`) |
-| `logFolder` | `Action Log` | Sottocartella dei log |
-| `context` | – | Contesto fisso (salta la deduzione) |
-| `includeInputDetail` | `true` | Includi il dettaglio dell'input |
-| `autoStartObsidian` | `true` | Avvia Obsidian se non è in esecuzione |
-| `obsidianPath` | – | Percorso eseguibile di Obsidian (o env `OBSIDIAN_EXE`) |
-| `obsidianVaultName` | nome cartella vault | Vault da aprire via URI |
-| `obsidianUri` | `obsidian://open?vault=<nome>` | URI esplicito di avvio |
-| `startupTimeoutMs` | `30000` | Attesa massima avvio Obsidian (ms) |
+| `enabled` | `true` | Disable the bridge |
+| `url` | `http://127.0.0.1:27371/log` | Obsidian plugin endpoint |
+| `vaultPath` | `F:\Obsidian_Vaults\Vault1\Vault1` | Vault for the fallback (or env `OBSIDIAN_VAULT_PATH`) |
+| `logFolder` | `Action Log` | Log subfolder |
+| `context` | – | Fixed context (skips detection) |
+| `includeInputDetail` | `true` | Include the tool input detail |
+| `excludeTools` | `read, glob, grep, list` | Tools that are not logged (noise) |
+| `whyMaxChars` | `220` | Maximum length of the rationale |
+| `maxTags` | `2` | Maximum tags per entry |
+| `autoStartObsidian` | `true` | Start Obsidian if it is not running |
+| `obsidianPath` | – | Obsidian executable path (or env `OBSIDIAN_EXE`) |
+| `obsidianVaultName` | vault folder name | Vault to open via URI |
+| `obsidianUri` | `obsidian://open?vault=<name>` | Explicit launch URI |
+| `healthUrl` | derived from `url` | Health-check URL |
+| `startupTimeoutMs` | `30000` | Maximum wait for Obsidian startup (ms) |
 
 ```jsonc
 {
@@ -147,7 +151,7 @@ Nel **grafo** di Obsidian: il nodo `00 - Index` collega tutti i contesti, e i no
 
 ---
 
-## Endpoint locale
+## Local endpoint
 
 ```text
 GET  http://127.0.0.1:27371/health
@@ -155,14 +159,14 @@ POST http://127.0.0.1:27371/log
      { context, action, detail?, why?, tags?, session?, ts? }
 ```
 
-Ascolta **solo** su `127.0.0.1`.
+It listens **only** on `127.0.0.1`.
 
-## Note
+## Notes
 
-- Solo desktop: il plugin Obsidian richiede Node (`http`, `fs`).
-- I log includono i comandi eseguiti dall'agente: possono contenere dati sensibili.
-- Le voci create prima dell'attivazione della cattura del "perché" non hanno la spiegazione (non recuperabile).
+- Desktop only: the Obsidian plugin requires Node (`http`, `fs`).
+- Logs include commands executed by the agent; they may contain sensitive data.
+- Entries created before rationale capturing was enabled have no explanation (it cannot be recovered).
 
-## Licenza
+## License
 
 [MIT](LICENSE) © Gabry-Ice

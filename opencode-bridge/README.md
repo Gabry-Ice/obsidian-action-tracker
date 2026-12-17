@@ -1,79 +1,75 @@
-# obsidian-action-log (plugin OpenCode)
+# obsidian-action-log (OpenCode plugin)
 
-Bridge che invia al vault Obsidian una voce per ogni **tool call** dell'agente OpenCode.
+A bridge that writes one entry to an Obsidian vault for every **tool call** made by the OpenCode agent.
 
-- Invia via HTTP locale al plugin Obsidian **Action Tracker**: `POST http://127.0.0.1:27371/log`.
-- Se l'endpoint non risponde, scrive **direttamente** il file Markdown nel vault.
-- **Auto-start di Obsidian**: all'apertura del plugin, se Obsidian non è attivo lo avvia da solo
-  e attende che l'endpoint risponda, così non ci sono problemi di connettività.
+- Sends entries to the Obsidian **Action Tracker** plugin over local HTTP: `POST http://127.0.0.1:27371/log`.
+- If the endpoint is unreachable, it writes the Markdown file **directly** into the vault.
+- **Auto-start**: when the plugin loads, if Obsidian is not running it starts it on its own and waits for the endpoint, so connectivity is never an issue.
 
-## Avvio in background
+## Background startup
 
-All'apertura di OpenCode il bridge avvia Obsidian **senza rubare il focus**:
-- **Windows**: l'eseguibile viene avviato come processo in background con `windowsHide` — **nessuna finestra visibile**, nessun furto di focus e nessuna finestra che si mette davanti alle altre app;
-- **macOS**: `open -g` (apre senza attivare l'app);
+When OpenCode opens, the bridge starts Obsidian **without stealing focus**:
+- **Windows**: the executable is started as a background process with `windowsHide` — **no visible window**, no focus stolen, no window placed in front of other apps;
+- **macOS**: `open -g` (opens without activating the app);
 - **Linux**: `xdg-open`.
 
-L'eseguibile viene cercato in `obsidianPath` / env `OBSIDIAN_EXE`, nel registro del protocollo
-`obsidian://`, poi nei percorsi comuni. Se non lo trova, usa l'URI `obsidian://`.
-Per disattivare: `autoStartObsidian: false`.
+The executable is looked up in `obsidianPath` / env `OBSIDIAN_EXE`, in the `obsidian://` protocol registry, and then in common paths. If it is not found, the `obsidian://` URI is used.
+To disable: `autoStartObsidian: false`.
 
-Quando vuoi usare Obsidian, aprilo normalmente (icona o `obsidian://open?vault=Vault1`):
-il processo già in background verrà riutilizzato e comparirà la finestra.
+When you want to use Obsidian, open it normally (icon or `obsidian://open?vault=Vault1`): the existing background process is reused and the window appears.
 
 ## Auto-start
 
-All'avvio del plugin (`setup`):
+On plugin `setup`:
 
-1. se `/health` risponde → non fa nulla;
-2. se un processo Obsidian è già attivo → attende solo che l'endpoint sia pronto;
-3. altrimenti avvia Obsidian:
-   - con `obsidianPath` (o env `OBSIDIAN_EXE`) se configurato;
-   - altrimenti via URI `obsidian://open?vault=<nome>` (Windows/macOS/Linux);
-   - un lock in `%TEMP%` evita avvii doppi quando il plugin è caricato in più directory;
-   - attende fino a `startupTimeoutMs` (default 30s).
-4. Registra l'esito nel log, nel contesto `Sistema`.
+1. if `/health` responds → do nothing;
+2. if an Obsidian process is already running → only wait for the endpoint to be ready;
+3. otherwise start Obsidian:
+   - with `obsidianPath` (or env `OBSIDIAN_EXE`) if configured;
+   - otherwise via the `obsidian://open?vault=<name>` URI (Windows/macOS/Linux);
+   - a lock file in `%TEMP%` prevents double launches when the plugin is loaded from multiple directories;
+   - wait up to `startupTimeoutMs` (default 30s).
+4. Record the result in the log, in the `System` context.
 
-## Contesto
+## Context
 
-Ogni voce viene raggruppata per **contesto**:
+Every entry is grouped by **context**:
 
-1. `options.context` se impostato;
-2. altrimenti il nome del **repo git** (`git remote get-url origin`) della directory della sessione;
-3. altrimenti il nome della **cartella**;
-4. la home utente diventa `Generale`.
+1. `options.context` if set;
+2. otherwise the **git repo name** (`git remote get-url origin`) of the session directory;
+3. otherwise the **folder name**;
+4. the user's home directory becomes `General`.
 
-Esempi: `Action Log/opencode-unity-unreal-mcp.md`, `Action Log/phonebox-panel.md`,
-`Action Log/Generale.md`, `Action Log/Sistema.md`.
+Examples: `Action Log/opencode-unity-unreal-mcp.md`, `Action Log/phonebox-panel.md`,
+`Action Log/General.md`, `Action Log/System.md`.
 
-## Perché e tag
+## Why and tags
 
-Ogni voce contiene anche:
-- **Perché**: il testo/ragionamento dell'assistente che precede il tool call (fallback
-  all'ultima spiegazione della sessione);
-- **tag `#topic/...`**: ricavati da parole chiave tecniche, per collegare nel grafo i compiti simili.
+Every entry also contains:
+- **Why**: the assistant's text/reasoning preceding the tool call (falls back to the last explanation in the session);
+- **`#topic/...` tags**: derived from technical keywords, to link similar tasks in the graph.
 
-## Opzioni
+## Options
 
-| Campo | Default | Descrizione |
+| Option | Default | Description |
 | --- | --- | --- |
-| `enabled` | `true` | `false` disattiva il bridge. |
-| `url` | `http://127.0.0.1:27371/log` | Endpoint del plugin Obsidian. |
-| `vaultPath` | `F:\Obsidian_Vaults\Vault1\Vault1` | Vault per il fallback (o env `OBSIDIAN_VAULT_PATH`). |
-| `logFolder` | `Action Log` | Sottocartella dei log. |
-| `context` | – | Contesto fisso (salta la deduzione). |
-| `includeInputDetail` | `true` | `false` per non includere l'input del tool. |
-| `excludeTools` | `read, glob, grep, list` | Tool da non registrare (rumore). |
-| `whyMaxChars` | `220` | Lunghezza massima del "Perché". |
-| `maxTags` | `2` | Numero massimo di tag per voce. |
-| `autoStartObsidian` | `true` | Avvia Obsidian se non è in esecuzione. |
-| `obsidianPath` | – | Percorso esplicito dell'eseguibile (o env `OBSIDIAN_EXE`). |
-| `obsidianVaultName` | nome cartella vault | Vault da aprire via URI. |
-| `obsidianUri` | `obsidian://open?vault=<nome>` | URI esplicito di avvio. |
-| `healthUrl` | derivato da `url` | URL di health check. |
-| `startupTimeoutMs` | `30000` | Attesa massima dell'avvio di Obsidian. |
+| `enabled` | `true` | `false` disables the bridge. |
+| `url` | `http://127.0.0.1:27371/log` | Obsidian plugin endpoint. |
+| `vaultPath` | `F:\Obsidian_Vaults\Vault1\Vault1` | Vault for the fallback (or env `OBSIDIAN_VAULT_PATH`). |
+| `logFolder` | `Action Log` | Log subfolder. |
+| `context` | – | Fixed context (skips detection). |
+| `includeInputDetail` | `true` | `false` to omit the tool input. |
+| `excludeTools` | `read, glob, grep, list` | Tools that are not logged (noise). |
+| `whyMaxChars` | `220` | Maximum length of the rationale. |
+| `maxTags` | `2` | Maximum number of tags per entry. |
+| `autoStartObsidian` | `true` | Start Obsidian if it is not running. |
+| `obsidianPath` | – | Explicit executable path (or env `OBSIDIAN_EXE`). |
+| `obsidianVaultName` | vault folder name | Vault to open via URI. |
+| `obsidianUri` | `obsidian://open?vault=<name>` | Explicit launch URI. |
+| `healthUrl` | derived from `url` | Health-check URL. |
+| `startupTimeoutMs` | `30000` | Maximum wait for Obsidian startup. |
 
-Esempio:
+Example:
 
 ```jsonc
 {
@@ -91,17 +87,17 @@ Esempio:
 }
 ```
 
-## Qualità del log
+## Log quality
 
-- I tool di sola lettura (`read`, `glob`, `grep`, `list`) non sono registrati di default.
-- Il **Perché** è ripulito dal markdown, ridotto alla prima frase significativa e non ripetuto per ogni tool call dello stesso turno.
-- I tag sono solo quelli "di progetto" (max 2 per voce): evitano di appiattire il grafo con tag generici come `config`/`json`/`log`.
-- Il plugin Obsidian archivia automaticamente i log che superano 150 KB in `Action Log/_archive/`.
+- Read-only tools (`read`, `glob`, `grep`, `list`) are not logged by default.
+- The **Why** text is stripped of markdown, reduced to the first meaningful sentence, and not repeated for every tool call in the same turn.
+- Only "project" tags are used (max 2 per entry): generic tags such as `config`/`json`/`log` would flatten the graph.
+- The Obsidian plugin automatically archives logs larger than 150 KB in `Action Log/_archive/`.
 
-## Formato voce
+## Entry format
 
 ```markdown
-- `HH:mm:ss` **tool `nome`** — <dettaglio input> · `sessione`
-  - **Perché:** <spiegazione>
+- `HH:mm:ss` **tool `name`** — <input detail> · `session`
+  - **Why:** <explanation>
   - #topic/git #topic/obsidian
 ```

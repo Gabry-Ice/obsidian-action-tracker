@@ -1,6 +1,6 @@
 {
   "name": "opencode-obsidian-action-log",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "OpenCode plugin that logs every agent tool call (with its rationale) to an Obsidian vault.",
   "type": "module",
   "exports": {
