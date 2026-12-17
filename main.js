@@ -291,7 +291,7 @@ class ActionTracker extends Plugin {
   openRecordModal() {
     new RecordActionModal(this.app, ({ context, detail, why }) => {
       this.appendEntry({ context: context || "Generale", action: "manuale", detail, why });
-      new Notice("Azione registrata");
+      new Notice("Action recorded");
     }).open();
   }
 
@@ -309,7 +309,7 @@ class ActionTracker extends Plugin {
       const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
       const target = path.join(archive, `${context}-${stamp}.md`);
       fs.renameSync(file, target);
-      console.log(`[action-tracker] log ruotato: ${context} -> _archive/${path.basename(target)}`);
+      console.log(`[action-tracker] log rotated: ${context} -> _archive/${path.basename(target)}`);
     } catch (e) {
       console.error("[action-tracker] rotate", e);
     }
