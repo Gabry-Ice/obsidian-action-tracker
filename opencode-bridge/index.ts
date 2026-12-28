@@ -255,6 +255,13 @@ export default Plugin.define({
     const healthUrl = options.healthUrl ?? url.replace(/\/log\/?$/i, "") + "/health"
     const startupTimeoutMs = options.startupTimeoutMs ?? 30000
     const startLockPath = join(tmpdir(), "opencode-obsidian-action-log.start.lock")
+const OWNER_FILE = join(tmpdir(), "opencode-obsidian-action-tracker.owner.json")
+
+interface OwnerInfo {
+  ownerPid: number
+  obsidianPid?: number
+  startedAt: number
+}
 
     const names = new Map<string, string>()
     const textByMsg = new Map<string, string>()
@@ -371,6 +378,45 @@ export default Plugin.define({
       await fs.unlink(startLockPath).catch(() => {})
     }
 
+    // Ownership file: tells the Obsidian plugin which OpenCode process started it.
+    async function readOwner(): Promise<OwnerInfo | undefined> {
+      try {
+        return JSON.parse((await fs.readFile(OWNER_FILE, "utf8")).replace(/^\uFEFF/, "")) as OwnerInfo
+      } catch {
+        return undefined
+      }
+    }
+
+    async function writeOwner(obsidianPid?: number): Promise<void> {
+      const prev = await readOwner()
+      const data: OwnerInfo = {
+        ownerPid: process.pid,
+        obsidianPid: obsidianPid ?? prev?.obsidianPid,
+        startedAt: prev?.startedAt ?? Date.now(),
+      }
+      try {
+        await fs.writeFile(OWNER_FILE, JSON.stringify(data), "utf8")
+      } catch {
+        /* best effort */
+      }
+    }
+
+    function pidAlive(pid: number): boolean {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch (e) {
+        return (e as NodeJS.ErrnoException).code !== "ESRCH"
+      }
+    }
+
+    async function adoptOrRefreshOwner(): Promise<void> {
+      const owner = await readOwner()
+      if (!owner) return
+      if (owner.obsidianPid && !pidAlive(owner.obsidianPid)) return
+      await writeOwner()
+    }
+
     // Find the Obsidian executable: option/env var, protocol registry, common paths.
     async function findObsidianExe(): Promise<string | undefined> {
       const explicit = options.obsidianPath ?? process.env.OBSIDIAN_EXE
@@ -398,17 +444,18 @@ export default Plugin.define({
       return candidates.find((p) => existsSync(p))
     }
 
-    async function launchObsidian(): Promise<boolean> {
+    async function launchObsidian(): Promise<number | undefined> {
       try {
         if (IS_WINDOWS) {
           const exe = await findObsidianExe()
           if (!exe) {
             console.warn(`[${PLUGIN_ID}] Obsidian executable not found: set obsidianPath or OBSIDIAN_EXE`)
-            return false
+            return undefined
           }
           // windowsHide: true -> no visible window, no focus stolen.
-          spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true }).unref()
-          return true
+          const child = spawn(exe, [], { detached: true, stdio: "ignore", windowsHide: true })
+          child.unref()
+          return child.pid
         }
         if (process.platform === "darwin") {
           // -g: opens without bringing the app to the foreground.
@@ -416,37 +463,46 @@ export default Plugin.define({
             detached: true,
             stdio: "ignore",
           }).unref()
-          return true
+          return undefined
         }
         spawn("xdg-open", [options.obsidianUri ?? `obsidian://open?vault=${encodeURIComponent(vaultName)}`], {
           detached: true,
           stdio: "ignore",
         }).unref()
-        return true
+        return undefined
       } catch (e) {
         console.error(`[${PLUGIN_ID}] Obsidian launch failed`, e)
-        return false
+        return undefined
       }
     }
 
     // If Obsidian is not running, start it, then wait for the endpoint to respond.
     async function ensureObsidian(): Promise<void> {
       if (!autoStartObsidian) return
-      if (await endpointUp()) return
+      if (await endpointUp()) {
+        await adoptOrRefreshOwner()
+        return
+      }
 
       if (await isObsidianRunning()) {
         await waitForEndpoint(startupTimeoutMs)
+        await adoptOrRefreshOwner()
         return
       }
 
       if (!(await acquireStartLock())) {
         await waitForEndpoint(startupTimeoutMs)
+        await adoptOrRefreshOwner()
         return
       }
 
       try {
-        if (await endpointUp()) return
-        const launched = await launchObsidian()
+        if (await endpointUp()) {
+          await adoptOrRefreshOwner()
+          return
+        }
+        const obsidianPid = await launchObsidian()
+        await writeOwner(obsidianPid)
         const ok = await waitForEndpoint(startupTimeoutMs)
         enqueue({
           context: "System",
@@ -456,7 +512,7 @@ export default Plugin.define({
           tags: ["topic/obsidian"],
           ts: Date.now(),
         })
-        if (!launched && !ok) {
+        if (!ok && obsidianPid === undefined && IS_WINDOWS) {
           console.warn(`[${PLUGIN_ID}] unable to start Obsidian automatically`)
         }
       } finally {

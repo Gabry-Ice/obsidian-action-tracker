@@ -25,6 +25,7 @@ The project consists of two parts that work together:
 - **Concise entries**: read-only tools are skipped, the rationale is short and not repeated, at most 2 tags per entry.
 - **Fallback**: if Obsidian is closed, the bridge writes the Markdown directly to the vault — tracking never stops.
 - **Auto-start**: when the plugin loads, if Obsidian is not running it is started **in the background with no visible window** — no focus stealing, no connectivity issues.
+- **Auto-close**: Obsidian quits automatically when OpenCode exits (only if it was started by the bridge; configurable in settings).
 
 ## Architecture
 
@@ -116,6 +117,7 @@ In the Obsidian **graph**, the `00 - Index` node connects all contexts and the `
 | Track vault changes | on | Watcher for create/modify/rename/delete |
 | Max log size (KB) | `150` | Rotation threshold |
 | Automatic rotation | on | Archive large logs in `_archive/` |
+| Close Obsidian with OpenCode | on | Quit Obsidian when the OpenCode instance that started it exits |
 
 ### OpenCode bridge (options)
 

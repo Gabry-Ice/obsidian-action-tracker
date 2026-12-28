@@ -1,7 +1,7 @@
 {
   "id": "action-tracker",
   "name": "Action Tracker",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "minAppVersion": "1.4.0",
   "description": "Records OpenCode agent actions and vault file changes in the Obsidian vault, organized by context (repo, project, ...).",
   "author": "Gabry-Ice",

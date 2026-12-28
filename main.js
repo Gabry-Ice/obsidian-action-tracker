@@ -24,6 +24,7 @@ const { Plugin, PluginSettingTab, Setting, Notice, Modal } = require("obsidian")
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
+const os = require("os");
 
 const DEFAULT_SETTINGS = {
   logFolder: "Action Log",
@@ -33,9 +34,24 @@ const DEFAULT_SETTINGS = {
   debounceMs: 1500,
   maxFileKB: 150,
   rotate: true,
+  autoCloseWithOpenCode: true,
+  watchdogMs: 5000,
 };
 
 const INDEX_FILE = "00 - Index.md";
+
+function ownerFilePath() {
+  return path.join(os.tmpdir(), "opencode-obsidian-action-tracker.owner.json");
+}
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return !e || e.code !== "ESRCH";
+  }
+}
 
 function pad(n) {
   return String(n).padStart(2, "0");
@@ -191,6 +207,7 @@ class ActionTracker extends Plugin {
 
     this.ensureFolder();
     this.startServer();
+    this.startWatchdog();
 
     setTimeout(() => this.refreshIndex(), 1200);
 
@@ -198,9 +215,54 @@ class ActionTracker extends Plugin {
   }
 
   onunload() {
+    this.stopWatchdog();
     this.stopServer();
     for (const t of this.pending.values()) clearTimeout(t);
     this.pending.clear();
+  }
+
+  // Quit Obsidian when the OpenCode process that started it exits.
+  startWatchdog() {
+    this.stopWatchdog();
+    const interval = Number(this.settings.watchdogMs) || 5000;
+    this.watchdogTimer = setInterval(() => {
+      if (!this.settings.autoCloseWithOpenCode) return;
+      let owner;
+      try {
+        owner = JSON.parse(fs.readFileSync(ownerFilePath(), "utf8").replace(/^\uFEFF/, ""));
+      } catch {
+        return;
+      }
+      if (!owner || typeof owner.ownerPid !== "number") return;
+      if (pidAlive(owner.ownerPid)) return;
+      console.log("[action-tracker] OpenCode exited: closing Obsidian");
+      this.stopWatchdog();
+      this.quitObsidian();
+    }, interval);
+  }
+
+  stopWatchdog() {
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
+  quitObsidian() {
+    try {
+      const electron = require("electron");
+      if (electron && electron.remote && electron.remote.app) {
+        electron.remote.app.quit();
+        return;
+      }
+    } catch (e) {
+      /* fall back to window.close() */
+    }
+    try {
+      window.close();
+    } catch (e) {
+      console.error("[action-tracker] quit", e);
+    }
   }
 
   getBasePath() {
@@ -590,6 +652,16 @@ class ActionTrackerSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.rotate).onChange(async (v) => {
           this.plugin.settings.rotate = v;
+          await this.plugin.saveSettings();
+        }),
+      );
+
+    new Setting(containerEl)
+      .setName("Close Obsidian with OpenCode")
+      .setDesc("Automatically quit Obsidian when the OpenCode instance that started it exits.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.autoCloseWithOpenCode).onChange(async (v) => {
+          this.plugin.settings.autoCloseWithOpenCode = v;
           await this.plugin.saveSettings();
         }),
       );

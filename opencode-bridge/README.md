@@ -18,6 +18,8 @@ To disable: `autoStartObsidian: false`.
 
 When you want to use Obsidian, open it normally (icon or `obsidian://open?vault=Vault1`): the existing background process is reused and the window appears.
 
+The bridge writes an ownership file in `%TEMP%` (`opencode-obsidian-action-tracker.owner.json`) containing the OpenCode server PID and the started Obsidian PID. The Obsidian plugin checks that PID every 5 seconds and quits Obsidian when OpenCode exits — only if that file exists, so a manually opened Obsidian is never closed. Disable with the **Close Obsidian with OpenCode** setting.
+
 ## Auto-start
 
 On plugin `setup`:
